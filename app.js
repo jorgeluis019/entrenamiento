@@ -6,6 +6,11 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catc
 const now = new Date();
 const TODAY = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 let tab = 'hoy';
+let period = 'mes';
+const VERSION = 2;
+const ZONES = ['Tobillo', 'Pantorrilla', 'Rodilla', 'Isquiotibiales', 'Aductor', 'Espalda', 'Otra'];
+const REASONS = ['Trabajo', 'Viaje', 'Molestia', 'Enfermedad', 'Otro'];
+const STATUS = { done: 'Realizada', partial: 'Parcial', missed: 'No entrenó' };
 let idx = Math.max(0, SESSIONS.findIndex(s => s.date >= TODAY));
 if (TODAY > SESSIONS[SESSIONS.length - 1].date) idx = SESSIONS.length - 1;
 let month = Number(SESSIONS[idx].date.slice(5, 7)) - 1;
@@ -39,9 +44,26 @@ function painText(v) {
   if (n >= 3) return 'Dolor de 3 a 4: reducir la carga.';
   return 'Dolor de 0 a 2: se puede continuar.';
 }
+function select(text, obj, key, options) {
+  const el = h('select', { onchange: e => { obj[key] = e.target.value; save(); } },
+    h('option', { value: '' }, 'Sin especificar'), options.map(o => h('option', { value: o }, o)));
+  el.value = obj[key] || '';
+  return h('label', {}, text, el);
+}
+function zoneField(rec) {
+  const el = select('Zona del dolor', rec, 'zone', ZONES);
+  el.hidden = !(num(rec.pain) >= 1);
+  return el;
+}
+function scales() {
+  return h('details', {}, h('summary', {}, 'Cómo calificar esfuerzo y dolor'),
+    h('div', { class: 'muted' }, 'Esfuerzo de toda la sesión, idealmente 30 min después:'),
+    h('ul', {}, ['1 a 2: muy suave', '3 a 4: suave a moderado, permite conversar', '5 a 6: algo duro, frases cortas', '7 a 8: duro, cuesta hablar', '9: muy duro', '10: máximo'].map(x => h('li', {}, x))),
+    h('div', { class: 'muted' }, 'Dolor: la molestia más intensa durante o después, sin contar la fatiga normal. 0 es sin dolor y 10 el peor imaginable.'));
+}
 // Progresión: dos sesiones seguidas con las repeticiones completas, esfuerzo <= 7 y dolor <= 2
 function advice(e, date) {
-  const prev = SESSIONS.filter(s => s.date < date).map(s => db.sessions[s.date]).filter(r => r && r.ex && r.ex[e.id] && r.ex[e.id].done);
+  const prev = SESSIONS.filter(s => s.date < date).map(s => db.sessions[s.date]).filter(r => r && r.status !== 'missed' && r.ex && r.ex[e.id] && r.ex[e.id].done);
   if (!prev.length) return '';
   const last = prev[prev.length - 1].ex[e.id];
   let text = last.kg ? 'Última carga: ' + last.kg + ' (' + (last.reps || 's/d') + ' rep). ' : '';
@@ -61,8 +83,32 @@ function today() {
   const rec = db.sessions[s.date] || (db.sessions[s.date] = { ex: {} });
   if (!rec.ex) rec.ex = {};
   const go = d => { idx = Math.min(SESSIONS.length - 1, Math.max(0, idx + d)); render(true); };
-  const done = c.list.filter(e => rec.ex[e.id] && rec.ex[e.id].done).length;
-  const counter = h('span', {}, done + ' de ' + c.list.length);
+  const count = () => c.list.filter(e => rec.ex[e.id] && rec.ex[e.id].done).length;
+  const counter = h('span', {});
+  const fill = h('i');
+  const meter = h('div', { class: 'bar', role: 'progressbar', 'aria-label': 'Avance de la sesión', 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
+  const update = () => {
+    const n = count(), p = Math.round(100 * n / c.list.length);
+    counter.textContent = n + ' de ' + c.list.length + ' · ' + p + ' %';
+    fill.style.width = p + '%'; meter.setAttribute('aria-valuenow', p);
+  };
+  update();
+  const closed = !!rec.status, future = s.date > TODAY;
+  const message = h('div', { class: 'tip', role: 'alert' });
+  const zone = zoneField(rec);
+  const finish = () => {
+    const r = num(rec.rpe), m = num(rec.min), filled = rec.pain !== undefined && String(rec.pain).trim() !== '';
+    const p = Number(String(rec.pain).replace(',', '.'));
+    if (r < 1 || r > 10 || m <= 0 || !filled || !(p >= 0 && p <= 10)) { message.textContent = 'Para finalizar: esfuerzo (1 a 10), duración y dolor (0 a 10).'; return; }
+    rec.count = count(); rec.total = c.list.length;
+    if (!rec.count) { message.textContent = 'No hay ejercicios marcados. Marcar los realizados o usar No entrené.'; return; }
+    rec.status = rec.count === rec.total ? 'done' : 'partial';
+    delete rec.reason; save(); render();
+  };
+  const miss = () => {
+    if ((count() || num(rec.min)) && !confirm('Hay datos de entrenamiento en este día. ¿Marcar como no realizado?')) return;
+    rec.status = 'missed'; save(); render();
+  };
   const pain = h('div', { class: 'tip', role: 'status' }, painText(rec.pain));
   const load = h('div', { class: 'tip', role: 'status' });
   const setLoad = () => { const v = Math.round(num(rec.rpe) * num(rec.min)); load.textContent = v ? 'Carga de la sesión: ' + v : ''; };
@@ -71,15 +117,18 @@ function today() {
     h('div', { class: 'row' }, h('button', { 'aria-label': 'Sesión anterior', onclick: () => go(-1) }, '<'),
       h('div', { class: 'grow', style: 'text-align:center' }, h('strong', {}, label(s.date) + (s.date === TODAY ? ' (hoy)' : '')), h('div', { class: 'muted' }, 'RPE objetivo ' + c.rpe)),
       h('button', { 'aria-label': 'Sesión siguiente', onclick: () => go(1) }, '>')),
-    h('div', { class: 'row' }, h('strong', { class: 'grow' }, c.focus), counter),
+    h('div', { class: 'progress' }, h('div', { class: 'row' }, h('strong', { class: 'grow' }, c.focus), counter), meter),
+    closed ? card(h('strong', {}, 'Sesión cerrada: ' + STATUS[rec.status]),
+      rec.status === 'missed' ? select('Motivo (opcional)', rec, 'reason', REASONS) : h('div', { class: 'muted' }, rec.count + ' de ' + rec.total + ' ejercicios · ' + rec.min + ' min'),
+      h('button', { onclick: () => { delete rec.status; save(); render(); } }, 'Reabrir sesión')) : null,
     ...c.list.map(e => {
       const r = rec.ex[e.id] || (rec.ex[e.id] = {});
       const tip = e.load ? advice(e, s.date) : '';
       const kids = [h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!r.done,
-        onchange: ev => { r.done = ev.target.checked; save(); counter.textContent = c.list.filter(x => rec.ex[x.id].done).length + ' de ' + c.list.length; } }),
+        disabled: closed, onchange: ev => { r.done = ev.target.checked; save(); update(); } }),
         h('span', {}, h('strong', {}, e.name), h('div', { class: 'muted' }, e.dose)))];
       if (tip) kids.push(h('div', { class: 'tip' }, tip));
-      if (e.load) kids.push(h('div', { class: 'two' }, field('Carga (kg o placa)', r, 'kg', 'decimal'), field('Rep. por serie', r, 'reps', 'numeric')));
+      if (e.load) kids.push(h('fieldset', { class: 'two', disabled: closed }, field('Carga (kg o placa)', r, 'kg', 'decimal'), field('Rep. por serie', r, 'reps', 'numeric')));
       if (TIPS[e.id]) {
         kids.push(h('button', { 'aria-expanded': String(!!open[e.id]), onclick: () => { open[e.id] = !open[e.id]; render(); } }, open[e.id] ? 'Ocultar ayuda' : 'Ver ayuda'));
         if (open[e.id]) {
@@ -91,10 +140,16 @@ function today() {
       }
       return card(...kids);
     }),
-    card(h('h2', {}, 'Cierre de la sesión'),
-      h('div', { class: 'two' }, field('Esfuerzo (1 a 10)', rec, 'rpe', 'numeric', setLoad), field('Duración (min)', rec, 'min', 'numeric', setLoad)),
-      field('Dolor (0 a 10)', rec, 'pain', 'numeric', () => { pain.textContent = painText(rec.pain); }), pain,
-      field('Molestias', rec, 'note'), load, h('div', { class: 'muted' }, 'Los datos se guardan al escribirlos.'))
+    card(h('h2', {}, 'Cierre de la sesión'), scales(),
+      h('fieldset', { disabled: closed },
+        h('div', { class: 'two' }, field('Esfuerzo (1 a 10)', rec, 'rpe', 'numeric', setLoad), field('Duración (min)', rec, 'min', 'numeric', setLoad)),
+        field('Dolor (0 a 10)', rec, 'pain', 'numeric', () => { pain.textContent = painText(rec.pain); zone.hidden = !(num(rec.pain) >= 1); }), pain, zone,
+        field('Molestias', rec, 'note')),
+      load, message,
+      closed ? null : future ? h('div', { class: 'muted' }, 'El cierre se habilita a partir del ' + label(s.date) + '.') : [
+        h('button', { class: 'primary', onclick: finish }, 'Finalizar sesión'),
+        h('button', { onclick: miss }, 'No entrené')],
+      h('div', { class: 'muted' }, 'Los datos se guardan al escribirlos.'))
   ];
 }
 function plan() {
@@ -104,7 +159,7 @@ function plan() {
     h('div', { class: 'months' }, MONTHS.map((m, i) => h('button', { class: i === month ? 'on' : '', onclick: () => { month = i; render(true); } }, m.slice(0, 3)))),
     h('div', { class: 'list card' }, h('h2', {}, MONTHS[month] + ' 2027'), list.map(x => {
       const r = x.s ? db.sessions[x.date] : db.matches[x.date];
-      const saved = r && (num(r.min) > 0) ? ' · registrado' : '';
+      const saved = x.s ? (r && r.status ? ' · ' + STATUS[r.status] : x.date < TODAY ? ' · Pendiente' : '') : (r && num(r.min) > 0 ? ' · registrado' : '');
       return h('button', { onclick: () => { if (x.s) { idx = SESSIONS.indexOf(x.s); tab = 'hoy'; } else { matchDate = x.date; tab = 'partido'; } render(true); } },
         h('strong', {}, label(x.date)), h('div', {}, (x.s ? content(x.s).focus : 'Partido') + saved),
         x.s ? h('div', { class: 'muted' }, phase(x.s.w).name) : null);
@@ -121,6 +176,7 @@ function matchView() {
   const rec = db.matches[matchDate] || (db.matches[matchDate] = {});
   const pain = h('div', { class: 'tip', role: 'status' }, painText(rec.pain));
   const head = h('div', { class: 'card warn', hidden: !rec.head }, 'Posible conmoción: no regresar al juego ese día y consultar al médico. Con vómito, desmayo, convulsión o dolor que empeora, ir a urgencias.');
+  const zone = zoneField(rec);
   const go = d => { matchDate = MATCHES[Math.min(MATCHES.length - 1, Math.max(0, i + d))]; render(true); };
   return [
     h('div', { class: 'row' }, h('button', { 'aria-label': 'Partido anterior', onclick: () => go(-1) }, '<'),
@@ -130,26 +186,65 @@ function matchView() {
       WARMUP.map(([t, l]) => h('div', {}, h('strong', {}, t), h('ul', {}, l.map(x => h('li', {}, x)))))),
     card(h('h2', {}, 'Registro del partido'),
       h('div', { class: 'two' }, field('Minutos jugados', rec, 'min', 'numeric'), field('Esfuerzo (1 a 10)', rec, 'rpe', 'numeric')),
-      field('Dolor (0 a 10)', rec, 'pain', 'numeric', () => { pain.textContent = painText(rec.pain); }), pain,
+      field('Dolor (0 a 10)', rec, 'pain', 'numeric', () => { pain.textContent = painText(rec.pain); zone.hidden = !(num(rec.pain) >= 1); }), pain, zone,
+      scales(),
       check('Golpe en la cabeza', rec, 'head', () => { head.hidden = !rec.head; }),
       field('Observaciones', rec, 'note')),
     head
   ];
 }
+function bars(title, rows, note, unit) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  return card(h('h2', {}, title), note ? h('div', { class: 'muted' }, note) : null,
+    rows.length ? rows.map(([name, v]) => h('div', {}, h('div', { class: 'row' }, h('span', { class: 'grow' }, name), h('span', {}, v + (unit || ''))),
+      h('div', { class: 'bar' }, h('i', { style: 'width:' + Math.round(100 * v / max) + '%' })))) : h('div', {}, 'Aún no hay registros.'));
+}
+const tile = (name, v) => h('div', { class: 'card tile' }, h('strong', {}, String(v)), h('span', { class: 'muted' }, name));
 function progress() {
-  const weeks = {};
-  const add = (date, r) => { const v = num(r.rpe) * num(r.min); if (v > 0) { const w = weekOf(date); weeks[w] = (weeks[w] || 0) + Math.round(v); } };
-  Object.entries(db.sessions).forEach(([d, r]) => add(d, r));
-  Object.entries(db.matches).forEach(([d, r]) => add(d, r));
-  const ids = Object.keys(weeks).map(Number).sort((a, b) => a - b).slice(-8);
-  const max = Math.max(1, ...ids.map(w => weeks[w]));
+  const year = period === 'año';
+  const inside = d => year || Number(d.slice(5, 7)) - 1 === month;
+  const planned = SESSIONS.filter(s => inside(s.date)).map(s => ({ s, r: db.sessions[s.date] || {} }));
+  const done = planned.filter(x => x.r.status === 'done'), partial = planned.filter(x => x.r.status === 'partial'), missed = planned.filter(x => x.r.status === 'missed');
+  const trained = [...done, ...partial];
+  const pending = planned.filter(x => !x.r.status && x.s.date < TODAY).length;
+  const due = trained.length + missed.length + pending;
+  const minutes = trained.reduce((a, x) => a + num(x.r.min), 0);
+  const exercises = trained.reduce((a, x) => a + num(x.r.count), 0);
+  const games = Object.entries(db.matches).filter(([d, r]) => inside(d) && num(r.min) > 0);
+  const key = d => year ? Number(d.slice(5, 7)) - 1 : weekOf(d);
+  const name = k => year ? MONTHS[k] : 'Semana del ' + label(iso(START + k * 7 * DAY)).slice(4);
+  const group = (items, value, max) => {
+    const out = {};
+    items.forEach(([d, r]) => { const k = key(d), v = value(r); out[k] = max ? Math.max(out[k] || 0, v) : (out[k] || 0) + v; });
+    return Object.keys(out).map(Number).sort((a, b) => a - b).map(k => [name(k), Math.round(out[k])]);
+  };
+  const train = trained.map(x => [x.s.date, x.r]);
+  const all = [...train, ...games];
+  const hurt = all.filter(([, r]) => r.pain !== undefined && r.pain !== '');
+  const tally = list => Object.entries(list.reduce((o, k) => { o[k] = (o[k] || 0) + 1; return o; }, {})).sort((a, b) => b[1] - a[1]);
   const m = MONTHS[month];
+  const pick = (p, text) => h('button', { class: period === p ? 'on' : '', 'aria-pressed': String(period === p), onclick: () => { period = p; render(true); } }, text);
   return [
-    card(h('h2', {}, 'Carga semanal (esfuerzo × minutos)'), h('div', { class: 'muted' }, 'Incluye entrenamientos y partidos.'),
-      ids.length ? ids.map(w => h('div', {}, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Semana del ' + label(iso(START + w * 7 * DAY)).slice(4)), h('span', {}, String(weeks[w]))),
-        h('div', { class: 'bar' }, h('i', { style: 'width:' + Math.round(100 * weeks[w] / max) + '%' })))) : h('div', {}, 'Aún no hay registros.')),
-    card(h('h2', {}, 'Peso corporal'), field('Peso de ' + m + ' (kg)', db.weight, String(month), 'decimal'),
-      Object.keys(db.weight).sort((a, b) => a - b).filter(k => db.weight[k]).map(k => h('div', { class: 'muted' }, MONTHS[k] + ': ' + db.weight[k] + ' kg')))
+    h('div', { class: 'two' }, pick('mes', 'Mes'), pick('año', 'Año 2027')),
+    year ? null : h('div', { class: 'months' }, MONTHS.map((x, i) => h('button', { class: i === month ? 'on' : '', onclick: () => { month = i; render(); } }, x.slice(0, 3)))),
+    h('div', { class: 'two' },
+      tile('Cumplimiento', due ? Math.round(100 * trained.length / due) + ' %' : 's/d'),
+      tile('Días entrenados', trained.length),
+      tile('Minutos de entrenamiento', Math.round(minutes)),
+      tile('Ejercicios completados', exercises),
+      tile('Partidos registrados', games.length),
+      tile('Minutos de partido', Math.round(games.reduce((a, [, r]) => a + num(r.min), 0)))),
+    bars('Estado de las sesiones', [['Realizadas', done.length], ['Parciales', partial.length], ['No entrenó', missed.length], ['Pendientes', pending]], planned.length + ' sesiones programadas en el periodo.'),
+    bars('Minutos de entrenamiento', group(train, r => num(r.min)), '', ' min'),
+    bars('Ejercicios completados', group(train, r => num(r.count))),
+    bars('Carga (esfuerzo × minutos)', group(all, r => num(r.rpe) * num(r.min)), 'Incluye entrenamientos y partidos.'),
+    card(h('h2', {}, 'Esfuerzo real frente al objetivo'), trained.length ? trained.slice(-8).map(x => h('div', { class: 'row' },
+      h('span', { class: 'grow' }, label(x.s.date)), h('span', {}, x.r.rpe + ' (objetivo ' + content(x.s).rpe + ')'))) : h('div', {}, 'Aún no hay registros.')),
+    bars('Dolor máximo (0 a 10)', group(hurt, r => num(r.pain), true), 'Sesiones y partidos con dolor de 3 o más: ' + hurt.filter(([, r]) => num(r.pain) >= 3).length),
+    bars('Zonas con dolor (veces)', tally(hurt.filter(([, r]) => num(r.pain) >= 1).map(([, r]) => r.zone || 'Sin especificar'))),
+    bars('Motivos de no entrenar', tally(missed.map(x => x.r.reason || 'Sin especificar'))),
+    year ? bars('Peso corporal', Object.keys(db.weight).map(Number).sort((a, b) => a - b).filter(k => num(db.weight[k])).map(k => [MONTHS[k], num(db.weight[k])]), '', ' kg')
+      : card(h('h2', {}, 'Peso corporal'), field('Peso de ' + m + ' (kg)', db.weight, String(month), 'decimal'))
   ];
 }
 function download(name, text, type) {
@@ -163,13 +258,13 @@ function backup() {
 }
 function csv() {
   const q = v => { let s = String(v === undefined ? '' : v); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const rows = [['fecha','tipo','ejercicio','carga','repeticiones','esfuerzo','minutos','dolor','nota']];
+  const rows = [['fecha','tipo','ejercicio','carga','repeticiones','esfuerzo','minutos','dolor','nota','estado','motivo','zona']];
   Object.keys(db.sessions).sort().forEach(d => {
     const r = db.sessions[d];
-    if (num(r.min) > 0 || r.pain || r.note) rows.push([d, 'sesion', '', '', '', r.rpe, r.min, r.pain, r.note]);
+    if (r.status || num(r.min) > 0 || r.pain || r.note) rows.push([d, 'sesion', '', '', '', r.rpe, r.min, r.pain, r.note, STATUS[r.status], r.reason, r.zone]);
     Object.entries(r.ex || {}).forEach(([id, e]) => { if (e.done || e.kg || e.reps) rows.push([d, 'ejercicio', id, e.kg, e.reps]); });
   });
-  Object.keys(db.matches).sort().forEach(d => { const r = db.matches[d]; if (r.min || r.pain || r.head || r.note) rows.push([d, 'partido', r.head ? 'golpe en la cabeza' : '', '', '', r.rpe, r.min, r.pain, r.note]); });
+  Object.keys(db.matches).sort().forEach(d => { const r = db.matches[d]; if (r.min || r.pain || r.head || r.note) rows.push([d, 'partido', r.head ? 'golpe en la cabeza' : '', '', '', r.rpe, r.min, r.pain, r.note, '', '', r.zone]); });
   download('registro_entrenamiento_' + TODAY + '.csv', '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv');
 }
 function restore(file) {
@@ -192,10 +287,11 @@ function guide() {
     card(h('h2', {}, 'Copia de seguridad'), h('div', { class: 'muted' }, 'Última copia: ' + (db.exported || 'ninguna') + '. Se recomienda una al mes.'),
       h('button', { class: 'primary', onclick: backup }, 'Guardar copia'),
       h('button', { onclick: csv }, 'Exportar a CSV'),
-      h('label', { class: 'file' }, 'Restaurar copia', h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: e => restore(e.target.files[0]) })))
+      h('label', { class: 'file' }, 'Restaurar copia', h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: e => restore(e.target.files[0]) }))),
+    h('div', { class: 'muted' }, 'Versión ' + VERSION)
   ];
 }
-const TABS = [['hoy','Hoy','Sesión del día',today], ['plan','Plan','Calendario 2027',plan], ['partido','Partido','Partido',matchView], ['prog','Progreso','Progreso',progress], ['guia','Guía','Guía',guide]];
+const TABS = [['hoy','Hoy','Sesión del día',today], ['plan','Plan','Calendario 2027',plan], ['partido','Partido','Partido',matchView], ['prog','Estadísticas','Estadísticas',progress], ['guia','Guía','Guía',guide]];
 function render(top) {
   const t = TABS.find(x => x[0] === tab), view = document.getElementById('view'), pos = view.scrollTop;
   document.getElementById('title').textContent = t[2];
