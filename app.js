@@ -7,7 +7,7 @@ const now = new Date();
 const TODAY = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 let tab = 'hoy';
 let period = 'mes';
-const VERSION = 3;
+const VERSION = 4;
 const ZONES = ['Tobillo', 'Pantorrilla', 'Rodilla', 'Isquiotibiales', 'Aductor', 'Espalda', 'Otra'];
 const REASONS = ['Trabajo', 'Viaje', 'Molestia', 'Enfermedad', 'Otro'];
 const STATUS = { done: 'Realizada', partial: 'Parcial', missed: 'No entrenó' };
@@ -67,16 +67,15 @@ function advice(e, date) {
   if (!prev.length) return '';
   const last = prev[prev.length - 1].ex[e.id];
   let text = last.kg ? 'Última carga: ' + last.kg + ' (' + (last.reps || 's/d') + ' rep). ' : '';
-  const ok = r => num(r.ex[e.id].reps) >= e.reps && num(r.rpe) >= 1 && num(r.rpe) <= 7 && r.pain !== undefined && r.pain !== '' && num(r.pain) <= 2;
+  const fine = r => num(r.rpe) >= 1 && num(r.rpe) <= 7 && r.pain !== undefined && r.pain !== '' && num(r.pain) <= 2;
+  const goal = e.machine ? 15 : e.reps;
+  const ok = r => num(r.ex[e.id].reps) >= goal && fine(r);
   const two = prev.slice(-2);
   if (two.length === 2 && two.every(ok) && two[0].ex[e.id].kg === last.kg)
-    text += 'Si la técnica fue buena, subir una placa o 2.5 kg (con mancuernas de 10 kg, bajar más lento).';
+    text += e.machine ? 'Si la técnica fue buena, subir una placa (4.5 kg) y volver a 12 repeticiones.' : 'Si la técnica fue buena, subir 2.5 kg.';
+  else if (e.machine && num(last.reps) >= e.reps && num(last.reps) < goal && fine(prev[prev.length - 1]))
+    text += 'Antes de añadir placa, subir repeticiones hasta 15.';
   return text;
-}
-function figure(title, shin, x, y, arrow) {
-  const f = h('figure');
-  f.innerHTML = '<svg viewBox="0 0 160 150" role="img" aria-label="' + title + '"><path d="M20 140H140M36 140V96M92 140V96M20 140V20" stroke="#64748b" stroke-width="5" fill="none"/><path d="M36 94H96M40 92L30 34" stroke="#3b82f6" stroke-width="9" stroke-linecap="round" fill="none"/><circle cx="47" cy="27" r="10" fill="#e2e8f0"/><path d="M48 40L55 82" stroke="#e2e8f0" stroke-width="10" stroke-linecap="round"/><path d="M51 52L66 74L60 90" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M58 83H101" stroke="#f59e0b" stroke-width="11" stroke-linecap="round"/><path d="' + shin + '" stroke="#e2e8f0" stroke-width="8" stroke-linecap="round"/><circle cx="' + x + '" cy="' + y + '" r="8" fill="#3b82f6"/>' + arrow + '</svg><figcaption>' + title + '</figcaption>';
-  return f;
 }
 function today() {
   const s = SESSIONS[idx], c = content(s);
@@ -130,14 +129,15 @@ function today() {
         disabled: closed, onchange: ev => { r.done = ev.target.checked; save(); update(); } }),
         h('span', {}, h('strong', {}, e.name), h('div', { class: 'muted' }, e.dose)))];
       if (tip) kids.push(h('div', { class: 'tip' }, tip));
-      if (e.load) kids.push(h('fieldset', { class: 'two', disabled: closed }, field('Carga (kg o placa)', r, 'kg', 'decimal'), field('Rep. por serie', r, 'reps', 'numeric')));
-      if (TIPS[e.id]) {
+      if (e.load) kids.push(h('fieldset', { class: 'two', disabled: closed }, field('Carga (kg)', r, 'kg', 'decimal'), field('Rep. por serie', r, 'reps', 'numeric')));
+      const photos = photosOf(e);
+      if (TIPS[e.id] || photos.length || FIG[e.id]) {
         kids.push(h('button', { 'aria-expanded': String(!!open[e.id]), onclick: () => { open[e.id] = !open[e.id]; render(); } }, open[e.id] ? 'Ocultar ayuda' : 'Ver ayuda'));
         if (open[e.id]) {
-          if (e.id === 'legext') kids.push(h('div', { class: 'two' },
-            figure('1. Inicio', 'M101 85L103 122', 110, 120, ''),
-            figure('2. Final', 'M101 82L141 76', 141, 85, '<path d="M126 126Q146 116 148 100M141 106L148 99L153 108" stroke="#93c5fd" stroke-width="3" fill="none"/>')));
-          kids.push(h('div', { class: 'muted' }, TIPS[e.id]));
+          photos.forEach(n => kids.push(h('img', { src: 'img/' + n + '.jpg', alt: 'Equipo de referencia: ' + n.replace('_', ' ') })));
+          const f = figures(e.id);
+          if (f) kids.push(f);
+          if (TIPS[e.id]) kids.push(h('div', { class: 'muted' }, TIPS[e.id]));
         }
       }
       return card(...kids);
@@ -285,7 +285,7 @@ function guide() {
     block('Señales de alarma', ['Dolor en el pecho, desmayo, mareo o ahogo inusual: suspender y buscar atención de inmediato (línea 123).'], 'warn'),
     block('Regla de dolor (0 a 10)', ['0 a 2: continuar.', '3 a 4: reducir la carga.', '5 o más: suspender.']),
     block('Golpes en la cabeza', ['Ante mareo, confusión o dolor de cabeza: salir del partido, no regresar ese día y consultar al médico.']),
-    block('Progresión', ['Dos sesiones con todas las repeticiones, buena técnica, esfuerzo de 7 o menos y dolor de 2 o menos: subir una placa o 2.5 kg.']),
+    block('Progresión', ['Máquinas: subir primero de 12 a 15 repeticiones. Con dos sesiones en 15, subir una placa (4.5 kg) y volver a 12.', 'Mancuernas: con dos sesiones completas, subir 2.5 kg.', 'Siempre con buena técnica, esfuerzo de 7 o menos y dolor de 2 o menos.']),
     card(h('h2', {}, 'Copia de seguridad'), h('div', { class: 'muted' }, 'Última copia: ' + (db.exported || 'ninguna') + '. Se recomienda una al mes.'),
       h('button', { class: 'primary', onclick: backup }, 'Guardar copia'),
       h('button', { onclick: csv }, 'Exportar a CSV'),

@@ -22,6 +22,7 @@ label.check{flex-direction:row;gap:10px;align-items:center;min-height:44px;font-
 .muted{color:#a8b3c7;font-size:13px}.tip{color:#93c5fd;font-size:13px}
 .list button{text-align:left}
 ul,ol{margin:0;padding-left:18px}
+img{width:100%;max-height:260px;object-fit:contain;border-radius:8px;background:#0b1220}
 svg{width:100%;background:#0b1220;border-radius:8px}figure{margin:0;text-align:center;font-size:12px}
 .bar{height:14px;background:#26344f;border-radius:4px}.bar i{display:block;height:14px;background:#3b82f6;border-radius:4px}
 select{width:100%;min-height:46px;border:1px solid #64748b;border-radius:8px;background:#0b1220;color:#f1f5f9;font:inherit;padding:8px}

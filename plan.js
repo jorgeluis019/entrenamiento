@@ -42,25 +42,29 @@ function content(s) {
   const warm = ex('warm', 'Calentamiento', 'Bicicleta o elíptica 10 min + movilidad 5 min');
   const end = ex('end', 'Estiramiento', '5 min');
   const lift = (id, name, n, extra) => ex(id, name, S + n + (extra || ''), n, true);
+  const short = (id, name, n, extra) => ex(id, name, '2 series × ' + n + (extra || ''), n, true);
+  const machine = (id, name, extra) => ({ ...ex(id, name, S + '12 a 15' + (extra || ''), 12, true), machine: true });
+  // Trotadora para intervalos desde la semana 3; las dos primeras semanas de recarga vuelven a bicicleta o elíptica
+  const run = s.w >= 2 && s.w !== 24 && s.w !== 25;
   if (s.type === 'A') {
     const list = [warm,
-      lift('squat', 'Sentadilla al banco con mancuerna', 12),
+      machine('legpress', 'Prensa de pierna'),
       lift('rdl', 'Peso muerto rumano con dos mancuernas', 10),
-      lift('lunge', 'Zancada estática con apoyo', 8, ' por pierna'),
-      lift('legcurl', 'Curl femoral en máquina', 12),
-      lift('legext', 'Extensión de rodilla en máquina', 12)];
+      machine('legcurl', 'Curl femoral de pie en máquina', ' por pierna'),
+      short('squat', 'Sentadilla al banco con mancuerna', 12),
+      short('lunge', 'Zancada estática con apoyo', 8, ' por pierna')];
     if (s.w >= 2) list.push(ex('ballcurl', 'Curl femoral con balón grande', '2 series × 8'));
-    list.push(ex('squeeze', 'Apretar balón grande entre rodillas', S + '20 s'),
-      lift('calf', 'Elevación de pantorrillas', 15),
-      ex('cardio', 'Cardio continuo', p.z2 + ' min, a un ritmo que permita hablar'), end);
+    list.push(ex('squeeze', 'Apretar balón grande entre rodillas', '2 series × 20 s, alternando con pantorrillas'),
+      short('calf', 'Elevación de pantorrillas', 15),
+      ex('cardio', 'Cardio continuo en trotadora', p.z2 + ' min de caminata y trote suave, a un ritmo que permita hablar'), end);
     return { focus: 'Piernas y aeróbico', rpe: p.rpe, list };
   }
   if (s.type === 'B') return { focus: 'Intervalos, tren superior y core', rpe: p.rpe, list: [warm,
-    ex('int', 'Intervalos en bicicleta o elíptica', p.int),
-    lift('chest', 'Press de pecho en máquina', 12),
-    lift('pulldown', 'Jalón al pecho en polea', 12),
-    lift('row', 'Remo en polea baja', 12),
-    lift('shoulder', 'Press de hombro sentado', 10),
+    { ...ex('int', run ? 'Intervalos en trotadora' : 'Intervalos en bicicleta o elíptica', p.int), photos: run ? ['trotadora'] : ['bicicleta', 'eliptica'] },
+    machine('chest', 'Press de pecho en máquina'),
+    machine('pulldown', 'Jalón al pecho en polea'),
+    machine('row', 'Remo en polea baja'),
+    lift('shoulder', 'Press de hombro sentado con mancuernas', 10),
     ex('plank', 'Plancha frontal', S + '20 a 30 s'),
     ex('sideplank', 'Plancha lateral con rodillas apoyadas', S + '15 s por lado'),
     ex('stairs', 'Escaladora suave', '10 min'), end] };
@@ -74,18 +78,20 @@ function content(s) {
     ex('easy', 'Bicicleta suave', '20 min'), ex('mob', 'Movilidad de cadera y tobillo', '10 min'), end] };
 }
 const TIPS = {
+  cardio: 'Iniciar alternando 2 min de caminata y 1 min de trote; aumentar el trote cada semana solo si no hay molestias.',
+  int: 'Aumentar la intensidad de forma gradual: rápido pero controlado, sin llegar al esfuerzo máximo. En trotadora, usar la llave de seguridad.',
   squat: 'Sentarse y levantarse del banco con la mancuerna al pecho.',
   rdl: 'Cadera atrás, espalda recta y rodillas un poco flexionadas.',
   lunge: 'Un pie adelante y otro atrás; bajar recto, sujetándose si hace falta.',
-  legcurl: 'Flexionar las rodillas sin despegar la cadera y volver lento.',
-  legext: 'Rodilla alineada con el eje de giro y rodillo sobre el tobillo.',
+  legpress: 'Ajustar el asiento para iniciar con la rodilla cerca de 90°. Espalda apoyada y empujar sin bloquear las rodillas.',
+  legcurl: 'De pie y sujetándose, rodillo sobre el tobillo por detrás. Flexionar una rodilla sin mover la cadera y volver lento.',
   ballcurl: 'Boca arriba, talones sobre el balón, cadera arriba y acercar el balón.',
   squeeze: 'Acostado, rodillas flexionadas; apretar sin contener la respiración.',
   calf: 'Subir en punta de pies y bajar lento.',
-  chest: 'Empujar al frente sin bloquear los codos.',
-  pulldown: 'Llevar la barra a la parte alta del pecho sin balancearse.',
-  row: 'Espalda recta y codos pegados al cuerpo.',
-  shoulder: 'Espalda apoyada y subir sin arquear la zona lumbar.',
+  chest: 'Manijas a la altura del pecho; empujar sin bloquear los codos.',
+  pulldown: 'Barra a la parte alta del pecho, nunca detrás de la cabeza, sin balancearse.',
+  row: 'Sentado frente a la polea baja, pies apoyados, rodillas algo flexionadas, espalda recta y codos pegados.',
+  shoulder: 'Banco con espaldar; subir las mancuernas sin arquear la zona lumbar.',
   plank: 'Cuerpo alineado, sin hundir la cadera y respirando.',
   sideplank: 'Codo bajo el hombro y cadera arriba.',
   lateral: 'Rodillas flexionadas, sin juntar los pies.',
