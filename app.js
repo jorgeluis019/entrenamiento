@@ -7,7 +7,7 @@ const now = new Date();
 const TODAY = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 let tab = 'hoy';
 let period = 'mes';
-const VERSION = 2;
+const VERSION = 3;
 const ZONES = ['Tobillo', 'Pantorrilla', 'Rodilla', 'Isquiotibiales', 'Aductor', 'Espalda', 'Otra'];
 const REASONS = ['Trabajo', 'Viaje', 'Molestia', 'Enfermedad', 'Otro'];
 const STATUS = { done: 'Realizada', partial: 'Parcial', missed: 'No entrenó' };
@@ -102,11 +102,13 @@ function today() {
     if (r < 1 || r > 10 || m <= 0 || !filled || !(p >= 0 && p <= 10)) { message.textContent = 'Para finalizar: esfuerzo (1 a 10), duración y dolor (0 a 10).'; return; }
     rec.count = count(); rec.total = c.list.length;
     if (!rec.count) { message.textContent = 'No hay ejercicios marcados. Marcar los realizados o usar No entrené.'; return; }
+    if (future && !confirm('Esta sesión es del ' + label(s.date) + ' y aún no ha llegado. ¿Cerrarla de todos modos?')) return;
     rec.status = rec.count === rec.total ? 'done' : 'partial';
     delete rec.reason; save(); render();
   };
   const miss = () => {
     if ((count() || num(rec.min)) && !confirm('Hay datos de entrenamiento en este día. ¿Marcar como no realizado?')) return;
+    if (future && !confirm('Esta sesión es del ' + label(s.date) + ' y aún no ha llegado. ¿Cerrarla de todos modos?')) return;
     rec.status = 'missed'; save(); render();
   };
   const pain = h('div', { class: 'tip', role: 'status' }, painText(rec.pain));
@@ -146,7 +148,7 @@ function today() {
         field('Dolor (0 a 10)', rec, 'pain', 'numeric', () => { pain.textContent = painText(rec.pain); zone.hidden = !(num(rec.pain) >= 1); }), pain, zone,
         field('Molestias', rec, 'note')),
       load, message,
-      closed ? null : future ? h('div', { class: 'muted' }, 'El cierre se habilita a partir del ' + label(s.date) + '.') : [
+      closed ? null : [
         h('button', { class: 'primary', onclick: finish }, 'Finalizar sesión'),
         h('button', { onclick: miss }, 'No entrené')],
       h('div', { class: 'muted' }, 'Los datos se guardan al escribirlos.'))
